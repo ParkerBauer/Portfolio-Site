@@ -1,13 +1,14 @@
 # hub-site
 
-Personal hub site for bauerwebdesigns.com. Built with [Astro](https://astro.build),
-static output only — no server process required at runtime.
+Personal hub site for bauerwebdesigns.com. Built with React + Vite (plain
+JavaScript, client-side routing via react-router-dom), built to a static
+`dist/` folder.
 
 ## Local development
 
 ```bash
 npm install
-npm run dev       # http://localhost:4321
+npm run dev       # http://localhost:5173
 ```
 
 ## Build
@@ -19,66 +20,85 @@ npm run preview    # serve the production build locally
 
 ## Project data
 
-Projects live in [`src/data/projects.ts`](src/data/projects.ts), typed by
-[`src/data/projects.types.ts`](src/data/projects.types.ts). Adding a project
-that's a website or has a video/code-snippet demo is a single new object in
-that array — no template changes needed. See the extensibility notes in
-`projects.types.ts` for the one exception (a fully interactive in-browser
-demo also needs an entry in `src/components/demos/registry.ts`).
+Projects live in [`src/data/projects.js`](src/data/projects.js). Adding a
+project is a single new object in that array — no other files need to
+change, unless it's a "demo" project with a fully interactive in-browser
+demo, which also needs an entry in
+[`src/components/demos/registry.js`](src/components/demos/registry.js).
 
-## Docker
+Routing for `/projects/:slug` is handled by
+[`src/pages/ProjectDetail.jsx`](src/pages/ProjectDetail.jsx) via
+react-router-dom — it looks up the project by slug from that same data file.
 
-This repo includes a `Dockerfile` that builds the static site and serves it
-with `nginx:alpine` on port 80.
+## Deploying onto the home server
+
+This site is served **directly by the existing Caddy container** via a
+mounted directory — there's no separate container or `docker-compose`
+service for it. This repo does not modify or include the server's compose
+file or Caddyfile; the two changes below are made directly on the server, in
+`~/server/`.
+
+**1. Build the site** (either locally and copy the output over, or build
+directly on the server after cloning this repo — either works since the
+output is just static files):
 
 ```bash
-docker build -t hub-site .
-docker run -p 8080:80 hub-site
+npm install
+npm run build
 ```
 
-## Deploying into the existing server stack
+**2. Copy the build output into `~/server/site/`** on the server (the
+directory Caddy will serve from):
 
-This site is meant to run alongside the existing Docker Compose + Caddy +
-Cloudflare Tunnel setup on the home server. This repo does **not** modify or
-include those files — add the following to the existing parent
-`docker-compose.yml` and `Caddyfile`.
+```bash
+rsync -av dist/ <user>@<server>:~/server/site/
+```
 
-This assumes the repo is checked out at `./projects/hub-site` relative to the
-parent `docker-compose.yml`; adjust the `build:` path if it lives elsewhere.
-
-**`docker-compose.yml`** — add under `services:`:
+**3. Mount that directory into the existing `caddy` service** in
+`~/server/docker-compose.yml` — add the `./site` volume alongside the
+Caddyfile it already mounts:
 
 ```yaml
-hub-site:
-  build: ./projects/hub-site
-  image: hub-site:latest
-  container_name: hub-site
-  restart: unless-stopped
-  networks: [backend]
+caddy:
+  volumes:
+    - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+    - ./site:/srv/site:ro
+    - caddy_data:/data
 ```
 
-If the parent compose file doesn't already declare `backend` as an external
-network (it should, since Caddy and Postgres are already on it), add this at
-the top level — without it, compose won't know `backend` is the pre-existing
-shared network and this service won't land on it:
-
-```yaml
-networks:
-  backend:
-    external: true
-```
-
-**`Caddyfile`** — add a new site block:
+**4. Add a site block to `~/server/caddy/Caddyfile`.** Caddy sits behind a
+Cloudflare Tunnel with no host ports of its own, and Cloudflare terminates
+TLS — so this **must** use `http://`, not `https://` (a bare hostname
+implies `https://` and causes a redirect loop):
 
 ```
-bauerwebdesigns.com {
-    reverse_proxy hub-site:80
+http://bauerwebdesigns.com, http://www.bauerwebdesigns.com {
+    root * /srv/site
+    file_server
 }
 ```
 
-Caddy resolves `hub-site` via Docker's embedded DNS on the shared network, and
-handles TLS for the new domain automatically the same way it does for the
-other sites — no extra cert config needed here.
+Keep the existing `test.bauerwebdesigns.com` block in place as a known-good
+fallback until this one is confirmed working.
 
-No database or additional environment variables are required for this site;
-it is fully static.
+**5. Validate before applying**, then reload Caddy:
+
+```bash
+cd ~/server
+docker compose config >/dev/null && echo OK
+docker compose up -d
+docker exec server-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+```
+
+**6. Two manual steps outside this repo** (can't be done from the CLI):
+   - Add a **Cloudflare Tunnel public hostname** for `bauerwebdesigns.com` →
+     `HTTP` → `caddy:80`, in the Zero Trust dashboard (Networks → Tunnels →
+     the tunnel → Public Hostnames). If the domain 404s or won't resolve
+     after everything above is done, this is almost always the missing
+     piece — check it before re-debugging Caddy.
+   - Add an **Uptime Kuma monitor** for the new site (internal
+     `http://caddy:80` check plus an external check via the public
+     hostname, so a tunnel failure gets caught too).
+
+No database or `.env` variables are needed for this site — it's fully
+static.
