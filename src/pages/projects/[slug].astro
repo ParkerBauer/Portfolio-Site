@@ -1,0 +1,155 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import { projects, isLive } from "../../data/projects";
+import type { Project } from "../../data/projects.types";
+import { DEMO_REGISTRY } from "../../components/demos/registry";
+
+export function getStaticPaths() {
+  return projects.map((project) => ({
+    params: { slug: project.slug },
+    props: { project },
+  }));
+}
+
+interface Props {
+  project: Project;
+}
+
+const { project } = Astro.props;
+const live = isLive(project);
+const InteractiveDemo =
+  project.demo?.interactiveSlug ? DEMO_REGISTRY[project.demo.interactiveSlug] : null;
+---
+
+<Layout title={`${project.name} — Parker Bauer`} description={project.description}>
+  <section class="section detail">
+    <a class="back-link" href="/">&larr; Back to projects</a>
+
+    <div class="detail-header">
+      <h1>{project.name}</h1>
+      <span class="status-badge" data-status={project.status}>{project.status}</span>
+    </div>
+
+    <div class="cta-slot">
+      {
+        project.type === "website" ? (
+          live ? (
+            <a class="btn btn--live" href={project.liveUrl ?? "#"}>
+              Visit Live Site →
+            </a>
+          ) : (
+            <span class="btn btn--disabled" aria-disabled="true">
+              Coming Soon
+            </span>
+          )
+        ) : project.demo?.demoVideoUrl ? (
+          <video
+            class="demo-video"
+            src={project.demo.demoVideoUrl}
+            poster={project.demo.demoVideoPoster ?? undefined}
+            controls
+          />
+        ) : InteractiveDemo ? (
+          <InteractiveDemo />
+        ) : project.demo?.codeSnippet ? (
+          <div class="demo-fallback">
+            <CodeBlock
+              language={project.demo.codeSnippet.language}
+              code={project.demo.codeSnippet.code}
+            />
+            {project.demo.repoUrl && (
+              <a class="repo-link" href={project.demo.repoUrl}>
+                View source →
+              </a>
+            )}
+          </div>
+        ) : (
+          <span class="btn btn--disabled" aria-disabled="true">
+            Demo coming soon
+          </span>
+        )
+      }
+    </div>
+
+    <p class="summary">{project.summary}</p>
+
+    {
+      project.media.length > 0 && (
+        <div class="gallery">
+          {project.media.map((item) =>
+            item.kind === "video" ? (
+              <video src={item.src} poster={item.poster ?? undefined} controls />
+            ) : (
+              <img src={item.src} alt={item.alt} loading="lazy" />
+            )
+          )}
+        </div>
+      )
+    }
+  </section>
+</Layout>
+
+<style>
+  .detail {
+    padding-top: 1.5rem;
+  }
+
+  .detail-header {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .detail-header h1 {
+    margin: 0;
+  }
+
+  .cta-slot {
+    margin-bottom: 1.75rem;
+  }
+
+  .summary {
+    color: var(--text-dim);
+    max-width: 60ch;
+  }
+
+  .demo-fallback {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-width: 100%;
+  }
+
+  .repo-link {
+    align-self: flex-start;
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+
+  .repo-link:hover {
+    text-decoration: underline;
+  }
+
+  .demo-video {
+    width: 100%;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 1rem;
+    margin-top: 2rem;
+  }
+
+  .gallery img,
+  .gallery video {
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+  }
+</style>

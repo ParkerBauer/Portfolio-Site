@@ -1,0 +1,22 @@
+---
+interface Props {
+  language: string;
+  code: string;
+}
+
+const { language, code } = Astro.props;
+---
+
+<pre class="code-block" data-lang={language}><code>{code}</code></pre>
+
+<style>
+  .code-block {
+    background: var(--bg-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.1rem 1.25rem;
+    overflow-x: auto;
+    font-size: 0.85rem;
+    line-height: 1.6;
+  }
+</style>
